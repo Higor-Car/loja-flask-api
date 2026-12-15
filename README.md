@@ -1,89 +1,85 @@
 # Loja Flask API
 
-API REST desenvolvida em Python com Flask para gerenciar produtos, clientes, pedidos e itens de pedido, com autenticação JWT e documentação Swagger.
+REST API built with Python and Flask to manage a store's products, customers, orders and order items, with JWT authentication, Swagger documentation and a natural-language endpoint that uses the Anthropic API (Claude) to work with the store data.
 
-## Tecnologias
+> **Status:** work in progress. The migration from SQLite to PostgreSQL is not finished on `main`, so the app may not start from a fresh clone yet. The AWS EC2 instance that used to host the API was shut down in November 2026, so there is no public address.
+
+## Tech stack
 
 - **Python 3.11**
-- **Flask 3.1** + **flask-smorest** (organização de blueprints e documentação OpenAPI/Swagger automática)
-- **Flask-JWT-Extended** — autenticação via token JWT
-- **bcrypt** — hash seguro de senhas
-- **flask-cors** — liberação de CORS para consumo por front-ends externos
-- **marshmallow** — validação e serialização de dados via schemas
-- **SQLite3** — banco de dados
-- **Gunicorn** — servidor WSGI de produção
+- **Flask** and **flask-smorest** (blueprints and automatic OpenAPI/Swagger docs)
+- **Flask-JWT-Extended** (JWT authentication)
+- **bcrypt** (password hashing)
+- **marshmallow** (validation and serialization)
+- **PostgreSQL** with **psycopg2**
+- **Anthropic API** (tool use loop)
+- **Gunicorn** (production WSGI server)
 
-## Estrutura principal
+## Project structure
 
-| Arquivo | Função |
+| Path | Purpose |
 |---|---|
-| `app.py` | Ponto de entrada da aplicação, registro de blueprints |
-| `schemas.py` | Schemas de validação/serialização (marshmallow) |
-| `loja_db.py` | Camada de acesso ao banco de dados |
-| `Banco.py` | Criação/inicialização das tabelas do SQLite |
-| `Procfile` | Comando de start em produção (`gunicorn app:app`) |
-| `runtime.txt` | Versão do Python usada em produção |
-| `requirements.txt` | Dependências do projeto |
-| `.github/workflows/deploy.yml` | Pipeline de deploy automático (GitHub Actions) |
+| `app.py` | Entry point, calls `create_app()` |
+| `app/__init__.py` | Application factory: configuration, JWT, CORS and blueprints |
+| `app/routes/` | One module per resource |
+| `app/models/loja_db.py` | Database access layer |
+| `app/models/schema.py` | PostgreSQL connection and table creation |
+| `app/schemas/` | marshmallow schemas |
+| `app/services/` | AI agent and the tools it can call |
 
-## Como executar localmente
+## Configuration
+
+The app needs a PostgreSQL server and these environment variables:
+
+```env
+JWT_SECRET_KEY=replace_with_a_long_random_value
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=your_user
+DB_NAME=your_database
+DB_PASSWORD=your_password
+ANTHROPIC_API_KEY=your_key   # only needed for /perguntar
+```
+
+Install the dependencies with:
 
 ```bash
-git clone https://github.com/Higor-Car/loja-flask-api.git
-cd loja-flask-api
-pip install -r requirements.txt
-python Banco.py      # cria/inicializa o banco SQLite
-python app.py         # inicia o servidor
+pip install -r requirements.txt psycopg2-binary
 ```
 
-Servidor disponível em `http://52.67.253.167:5000`, com documentação Swagger em `http://52.67.253.167:5000/docs`.
+There is no public sign-up route: creating customers requires a token, so the first user has to be inserted directly in the database layer.
 
-## Autenticação
+## Endpoints
 
-A maior parte das rotas exige um token JWT válido, obtido via login. Envie o token no header:
+Route and field names are in Portuguese (`produtos` = products, `cliente` = customer, `pedidos` = orders, `itensPedidos` = order items, `perguntar` = ask).
 
+| Method | Route | Description | Auth |
+|---|---|---|---|
+| POST | `/login` | Get a JWT | No |
+| GET | `/produtos`, `/produtos/<id>` | List or get products | No |
+| POST, PUT, DELETE | `/produtos`, `/produtos/<id>` | Create, update or delete products | Yes |
+| GET | `/cliente`, `/cliente/<id>` | List or get customers | No |
+| POST, PUT, DELETE | `/cliente`, `/cliente/<id>` | Create, update or delete customers | Yes |
+| GET | `/pedidos`, `/pedidos/<id>` | List or get orders | No |
+| POST, PUT, DELETE | `/pedidos`, `/pedidos/<id>` | Create, update or delete orders | Yes |
+| GET | `/itensPedidos`, `/itensPedidos/<id>` | List or get order items | No |
+| POST, PUT, DELETE | `/itensPedidos`, `/itensPedidos/<id>` | Create, update or delete order items | Yes |
+| POST | `/perguntar` | Ask a question in natural language | Yes |
+
+Send the token as `Authorization: Bearer <token>`. When the app is running, the Swagger UI is available at `/docs`.
+
+## The `/perguntar` endpoint
+
+It receives a question and runs an agent loop in which the model can call two tools: search products by name, and create an order (updating the stock).
+
+```json
+{ "pergunta": "Do you have any coffee?" }
 ```
-Authorization: Bearer <seu_token>
-```
 
-## Rotas principais
+## Past deployment
 
-| Método | Rota | Descrição | Autenticação |
-|--------|------|-----------|--------------|
-| POST | `/auth/registrar` | Criar novo usuário | Não |
-| POST | `/auth/login` | Autenticar e obter token JWT | Não |
-| GET/POST | `/produtos` | Listar / Criar produto | Sim |
-| GET/PUT/DELETE | `/produtos/<id>` | Buscar / Atualizar / Deletar produto | Sim |
-| GET/POST | `/clientes` | Listar / Criar cliente | Sim |
-| GET/PUT/DELETE | `/clientes/<id>` | Buscar / Atualizar / Deletar cliente | Sim |
-| GET/POST | `/pedidos` | Listar / Criar pedido | Sim |
-| GET/PUT/DELETE | `/pedidos/<id>` | Buscar / Atualizar / Deletar pedido | Sim |
-| GET/POST | `/itensPedidos` | Listar / Criar item de pedido | Sim |
-| GET/PUT/DELETE | `/itensPedidos/<id>` | Buscar / Atualizar / Deletar item de pedido | Sim |
+The API ran on AWS EC2 behind Gunicorn, managed by systemd, with automatic deploys on every push through GitHub Actions (`.github/workflows/deploy.yml`). That server no longer exists.
 
-> Lista completa e testável de todos os 20 endpoints disponível no Swagger em `/docs` (rodando localmente).
+## Author
 
-## Deploy em produção
-
-A API está hospedada em uma instância **AWS EC2**, servida via **Gunicorn** e gerenciada como serviço pelo **systemd**, garantindo reinício automático em caso de falha.
-
-- **Servidor WSGI:** Gunicorn (`Procfile`)
-- **Gerenciamento de processo:** systemd (`loja-flask.service`)
-- **Infraestrutura:** AWS EC2 (Amazon Linux), com Elastic IP fixo e Security Group liberando as portas necessárias (API e SSH)
-
-### Deploy automático (CI/CD)
-
-O deploy é automatizado via **GitHub Actions**. A cada `push` na branch `main`, o pipeline definido em [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) executa:
-
-1. Checkout do código
-2. Conexão SSH com o servidor EC2 (usando uma chave privada armazenada em **GitHub Secrets**, nunca exposta no código)
-3. `git pull` para atualizar o código no servidor
-4. Reinício do serviço (`systemctl restart loja-flask`) para aplicar as mudanças
-
-Esse pipeline elimina a necessidade de deploy manual via SSH, reduzindo erro humano e o tempo entre um commit e sua disponibilização em produção.
-
-> Próximo passo planejado: adicionar uma etapa de **CI** ao pipeline, rodando testes automatizados (`pytest`) antes do deploy, para validar as rotas da API a cada push.
-
-## Autor
-
-Desenvolvido por [Higor Cardoso Alves de Faria](https://github.com/Higor-Car).
+[Higor Cardoso Alves de Faria](https://github.com/Higor-Car)
